@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CSV 乱码修复 / 合并 / 去重 —— 浏览器本地处理，不上传文件</title>
+<meta name="description" content="在线修复 CSV 乱码（GBK/GB18030 转 UTF-8）、自动识别逗号/分号/制表符分隔、按表头合并多个文件、去重。全部在你的浏览器里完成，文件不会上传到任何服务器。">
+<meta name="keywords" content="CSV乱码,GBK转UTF8,CSV合并,CSV去重,分号分隔CSV,Excel乱码,csv fix">
+<meta property="og:title" content="CSV 修复工具 · 本地处理不上传">
+<meta property="og:description" content="GB18030/UTF-8 自动解码、分隔符嗅探、多文件按表头合并、去重，全部在浏览器本地完成。">
+<link rel="canonical" href="https://daoyewochengla.github.io/">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"csvfix","applicationCategory":"UtilitiesApplication","operatingSystem":"Any (browser)","offers":{"@type":"Offer","price":"0","priceCurrency":"CNY"},"description":"Browser-local CSV repair tool: encoding detection (UTF-8/GB18030), delimiter sniffing, header-aligned merge, dedupe. No upload."}
+</script>
+<style>
+:root{--fg:#1c1f23;--mut:#5b6570;--bg:#fff;--line:#e3e7ea;--acc:#0b5fff}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.75 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:var(--bg)}
+main{max-width:760px;margin:0 auto;padding:48px 20px 80px}
+h1{font-size:28px;line-height:1.35;margin:0 0 12px}
+h2{font-size:20px;margin:36px 0 10px}
+p{color:var(--mut);margin:10px 0}
+.lead{font-size:17px;color:#333}
+.cta{display:inline-block;margin:22px 0 8px;padding:13px 22px;background:var(--acc);color:#fff;text-decoration:none;border-radius:8px;font-weight:600}
+.cta:hover{opacity:.9}
+.meta{font-size:13px;color:#8a949e;margin-top:6px}
+ul{color:var(--mut);padding-left:20px}
+li{margin:6px 0}
+code{background:#f4f6f8;padding:1px 5px;border-radius:4px;font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:14px;margin:12px 0}
+td,th{border:1px solid var(--line);padding:8px 10px;text-align:left}
+th{background:#f8fafb}
+footer{margin-top:56px;padding-top:16px;border-top:1px solid var(--line);font-size:13px;color:#8a949e}
+a{color:var(--acc)}
+</style>
+</head>
+<body>
+<main>
+<h1>CSV 乱码修复与合并 · 全程浏览器本地处理</h1>
+<p class="lead">中文变问号、一列挤成一格、两个表列顺序不同合不上——这些都发生在你的电脑上，不需要上传到任何服务器。</p>
+
+<a class="cta" href="/csvfix/clean.html">打开工具 →</a>
+<div class="meta">免费 · 无需注册 · 断网也能用（首次加载后）</div>
+
+<h2>它解决的四类问题</h2>
+<table>
+<tr><th>现象</th><th>真实原因</th><th>工具处理方式</th></tr>
+<tr><td>中文变成「锟斤拷」或问号</td><td>文件其实是 GBK/GB18030，被当成 UTF-8 读</td><td>先严格按 UTF-8 解码，失败自动回退 GB18030（兼容 GBK、GB2312）</td></tr>
+<tr><td>整行数据挤在第一个单元格</td><td>文件用分号 / 制表符 / 竖线分隔，却被按逗号切</td><td>按前若干行统计各候选分隔符的列数一致性，自动嗅探</td></tr>
+<tr><td>两个表合并后姓名和金额串列</td><td>两个文件列顺序不同，按位置拼接就会错位</td><td>按表头名称对齐后再合并，列序不同也不会串</td></tr>
+<tr><td>合并后重复行一堆</td><td>多次导出、多次同步叠加</td><td>可选整行去重、去首尾空格、丢弃空行</td></tr>
+</table>
+
+<h2>为什么强调「不上传」</h2>
+<p>客户名单、订单、工资表这类表格，很多公司禁止传到第三方网站。这个工具用浏览器自带能力在本地解析文件，页面本身是静态的，没有后端接收你选择的文件；你也可以在第一次加载后断网继续使用。</p>
+
+<h2>导出的编码</h2>
+<p>导出为带 BOM 的 UTF-8 CSV，Excel 双击打开不会乱码。若目标系统要求 GBK，可在本地用 Excel「另存为」再转一次。</p>
+
+<h2>命令行版本</h2>
+<p>需要批量处理或接入脚本时，仓库里有可直接运行的 Python 脚本（pandas 读取、分隔符嗅探、按表头合并、输出明细与汇总对账）：<a href="https://github.com/DaoYewochengla/csvfix">github.com/DaoYewochengla/csvfix</a>。</p>
+
+<h2>English</h2>
+<p>Browser-local CSV repair tool: strict UTF-8 decode with GB18030 fallback, delimiter sniffing (comma / semicolon / tab / pipe), header-aligned merge of multiple files, optional dedupe, UTF-8-BOM export. Files never leave your machine.</p>
+<p><a href="/csvfix/clean.html">Open the tool</a> · <a href="https://github.com/DaoYewochengla/csvfix">Source</a></p>
+
+<footer>
+<p>csvfix · 静态页面，无跟踪脚本，无账号系统。问题反馈请开 GitHub issue。</p>
+</footer>
+</main>
+</body>
+</html>
