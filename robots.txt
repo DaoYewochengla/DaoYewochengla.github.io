@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://daoyewochengla.github.io/sitemap.xml
