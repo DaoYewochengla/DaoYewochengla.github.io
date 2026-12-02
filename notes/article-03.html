@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>用任务计划 + Python 做自动日报：30 行骨架与五个坑 ｜ Excel 自动化小站</title>
+<meta name="description" content="不依赖数据库和服务器，一台 Windows 机器每天自动出日报：取数/清洗/原子写文件/发送/日志五段式，以及文件占用、失败无告警等五个必踩的坑。">
+<link rel="canonical" href="https://daoyewochengla.github.io/excel-auto-clean/article-03.html">
+<style>
+:root{--fg:#1f2328;--muted:#57606a;--line:#d8dee4;--bg:#fff;--accent:#0b6bcb;--code:#f6f8fa}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);
+ font:16px/1.75 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:40px 22px 80px}
+nav{font-size:14px;color:var(--muted);margin-bottom:28px}
+nav a{color:var(--accent);text-decoration:none}
+h1{font-size:29px;line-height:1.35;margin:0 0 8px}
+h2{font-size:22px;margin:38px 0 12px;padding-top:14px;border-top:1px solid var(--line)}
+h3{font-size:18px;margin:26px 0 8px}
+p,li{color:var(--fg)}
+a{color:var(--accent)}
+code{background:var(--code);padding:2px 5px;border-radius:4px;font-size:14px;
+ font-family:ui-monospace,Consolas,"Courier New",monospace}
+pre{background:var(--code);padding:14px 16px;border-radius:8px;overflow-x:auto;
+ border:1px solid var(--line)}
+pre code{background:none;padding:0;font-size:13.5px;line-height:1.6}
+table{border-collapse:collapse;width:100%;margin:18px 0;font-size:15px}
+th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+th{background:#f6f8fa}
+blockquote{margin:18px 0;padding:2px 16px;border-left:4px solid var(--line);color:var(--muted)}
+.meta{color:var(--muted);font-size:14px;margin-bottom:26px}
+.card{border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin:22px 0;background:#fbfcfd}
+.card h2{border:0;margin:0 0 8px;padding:0;font-size:19px}
+.btn{display:inline-block;background:var(--accent);color:#fff;padding:9px 16px;
+ border-radius:8px;text-decoration:none;font-size:15px;margin-top:6px}
+ul.posts{list-style:none;padding:0}
+ul.posts li{border-bottom:1px solid var(--line);padding:16px 0}
+ul.posts a{font-size:18px;text-decoration:none}
+ul.posts p{margin:6px 0 0;color:var(--muted);font-size:14.5px}
+footer{margin-top:50px;padding-top:18px;border-top:1px solid var(--line);
+ color:var(--muted);font-size:13.5px}
+</style>
+</head><body><div class="wrap">
+<nav><a href="index.html">← 全部文章</a> ｜ <a href="https://github.com/DaoYewochengla/excel-auto-clean/issues/new">提交需求</a></nav>
+<h1>用任务计划 + Python 做自动日报：30 行骨架与五个坑</h1>
+<div class="meta">约 3016 字 ｜ 示例代码可直接运行 ｜ 2026-12-02</div>
+<p>每周花两小时手工导数据、拼表、另存、发群——这是最典型的"能用脚本干掉、却一直没人干"的活。这篇文章给一个不依赖数据库、不依赖服务器的方案：<strong>一台常年开着的 Windows 电脑 + 任务计划 + 一个 Python 脚本</strong>，每天早上自动生成日报 Excel。</p>
+<p>前提只有一个：数据能自动拿到（导出接口、共享目录里的文件、或者网页能下载）。</p>
+<hr>
+<h2 id="_1">一、骨架：五个函数，各管一件事</h2>
+<p>把脚本拆成"取数 / 清洗 / 写文件 / 发出去 / 记日志"，每个都能单独跑、单独测。这是能不能长期维护的关键——混在一个函数里的脚本，改一次就崩一次。</p>
+<div class="codehilite" style="background: #f8f8f8"><pre style="line-height: 125%;"><span></span><code><span style="color: #008000; font-weight: bold">import</span><span style="color: #BBB"> </span><span style="color: #00F; font-weight: bold">os</span><span style="color: #666">,</span><span style="color: #BBB"> </span><span style="color: #00F; font-weight: bold">sys</span><span style="color: #666">,</span><span style="color: #BBB"> </span><span style="color: #00F; font-weight: bold">time</span><span style="color: #666">,</span><span style="color: #BBB"> </span><span style="color: #00F; font-weight: bold">traceback</span><span style="color: #666">,</span><span style="color: #BBB"> </span><span style="color: #00F; font-weight: bold">datetime</span><span style="color: #BBB"> </span><span style="color: #008000; font-weight: bold">as</span><span style="color: #BBB"> </span><span style="color: #00F; font-weight: bold">dt</span>
+<span style="color: #008000; font-weight: bold">import</span><span style="color: #BBB"> </span><span style="color: #00F; font-weight: bold">pandas</span><span style="color: #BBB"> </span><span style="color: #008000; font-weight: bold">as</span><span style="color: #BBB"> </span><span style="color: #00F; font-weight: bold">pd</span>
+
+BASE <span style="color: #666">=</span> <span style="color: #BA2121">r&quot;D:\report&quot;</span>                      <span style="color: #3D7B7B; font-style: italic"># 工作目录（别放在含空格和中文的深层路径里）</span>
+TODAY <span style="color: #666">=</span> dt<span style="color: #666">.</span>date<span style="color: #666">.</span>today()
+
+<span style="color: #008000; font-weight: bold">def</span><span style="color: #BBB"> </span><span style="color: #00F">fetch</span>():
+<span style="color: #BBB">    </span><span style="color: #BA2121; font-style: italic">&quot;&quot;&quot;取数：从导出接口/共享目录读原始数据，返回 DataFrame 列表。&quot;&quot;&quot;</span>
+    src <span style="color: #666">=</span> os<span style="color: #666">.</span>path<span style="color: #666">.</span>join(BASE, <span style="color: #BA2121">&quot;raw&quot;</span>, <span style="color: #BA2121">f&quot;订单_</span><span style="color: #A45A77; font-weight: bold">{</span>TODAY<span style="color: #A45A77; font-weight: bold">:</span><span style="color: #BA2121">%Y%m%d</span><span style="color: #A45A77; font-weight: bold">}</span><span style="color: #BA2121">.xlsx&quot;</span>)
+    df <span style="color: #666">=</span> pd<span style="color: #666">.</span>read_excel(src, dtype<span style="color: #666">=</span><span style="color: #008000">str</span>)   <span style="color: #3D7B7B; font-style: italic"># dtype=str：防止订单号被当数字处理</span>
+    <span style="color: #008000; font-weight: bold">return</span> [df]
+
+<span style="color: #008000; font-weight: bold">def</span><span style="color: #BBB"> </span><span style="color: #00F">transform</span>(days):
+<span style="color: #BBB">    </span><span style="color: #BA2121; font-style: italic">&quot;&quot;&quot;清洗 + 汇总：口径全部写在这里，方便日后核对。&quot;&quot;&quot;</span>
+    df <span style="color: #666">=</span> pd<span style="color: #666">.</span>concat(days, ignore_index<span style="color: #666">=</span><span style="color: #008000; font-weight: bold">True</span>)
+    df[<span style="color: #BA2121">&quot;订单号&quot;</span>] <span style="color: #666">=</span> df[<span style="color: #BA2121">&quot;订单号&quot;</span>]<span style="color: #666">.</span>astype(<span style="color: #008000">str</span>)<span style="color: #666">.</span>str<span style="color: #666">.</span>strip()
+    df <span style="color: #666">=</span> df[df[<span style="color: #BA2121">&quot;状态&quot;</span>] <span style="color: #666">!=</span> <span style="color: #BA2121">&quot;作废&quot;</span>]<span style="color: #666">.</span>drop_duplicates(subset<span style="color: #666">=</span>[<span style="color: #BA2121">&quot;订单号&quot;</span>], keep<span style="color: #666">=</span><span style="color: #BA2121">&quot;last&quot;</span>)
+    df[<span style="color: #BA2121">&quot;金额&quot;</span>] <span style="color: #666">=</span> pd<span style="color: #666">.</span>to_numeric(df[<span style="color: #BA2121">&quot;金额&quot;</span>]<span style="color: #666">.</span>astype(<span style="color: #008000">str</span>)<span style="color: #666">.</span>str<span style="color: #666">.</span>replace(<span style="color: #BA2121">r&quot;[¥,\s]&quot;</span>, <span style="color: #BA2121">&quot;&quot;</span>, regex<span style="color: #666">=</span><span style="color: #008000; font-weight: bold">True</span>), errors<span style="color: #666">=</span><span style="color: #BA2121">&quot;coerce&quot;</span>)
+    <span style="color: #008000; font-weight: bold">return</span> df<span style="color: #666">.</span>pivot_table(index<span style="color: #666">=</span><span style="color: #BA2121">&quot;区域&quot;</span>, values<span style="color: #666">=</span><span style="color: #BA2121">&quot;金额&quot;</span>, aggfunc<span style="color: #666">=</span>[<span style="color: #BA2121">&quot;sum&quot;</span>, <span style="color: #BA2121">&quot;count&quot;</span>], margins<span style="color: #666">=</span><span style="color: #008000; font-weight: bold">True</span>, margins_name<span style="color: #666">=</span><span style="color: #BA2121">&quot;合计&quot;</span>)
+
+<span style="color: #008000; font-weight: bold">def</span><span style="color: #BBB"> </span><span style="color: #00F">write</span>(pivot):
+<span style="color: #BBB">    </span><span style="color: #BA2121; font-style: italic">&quot;&quot;&quot;输出：文件名带日期，先写临时文件再改名，避免下游读到半截文件。&quot;&quot;&quot;</span>
+    out <span style="color: #666">=</span> os<span style="color: #666">.</span>path<span style="color: #666">.</span>join(BASE, <span style="color: #BA2121">&quot;out&quot;</span>, <span style="color: #BA2121">f&quot;日报_</span><span style="color: #A45A77; font-weight: bold">{</span>TODAY<span style="color: #A45A77; font-weight: bold">:</span><span style="color: #BA2121">%Y%m%d</span><span style="color: #A45A77; font-weight: bold">}</span><span style="color: #BA2121">.xlsx&quot;</span>)
+    tmp <span style="color: #666">=</span> out <span style="color: #666">+</span> <span style="color: #BA2121">&quot;.tmp.xlsx&quot;</span>
+    pivot<span style="color: #666">.</span>to_excel(tmp)
+    os<span style="color: #666">.</span>replace(tmp, out)                 <span style="color: #3D7B7B; font-style: italic"># 原子替换</span>
+    <span style="color: #008000; font-weight: bold">return</span> out
+
+<span style="color: #008000; font-weight: bold">def</span><span style="color: #BBB"> </span><span style="color: #00F">deliver</span>(path):
+<span style="color: #BBB">    </span><span style="color: #BA2121; font-style: italic">&quot;&quot;&quot;发出去：邮件附件 / 复制到共享盘 / 调企业微信机器人 webhook，按需选一种。&quot;&quot;&quot;</span>
+    <span style="color: #008000; font-weight: bold">pass</span>                                 <span style="color: #3D7B7B; font-style: italic"># 见下文说明</span>
+
+<span style="color: #008000; font-weight: bold">def</span><span style="color: #BBB"> </span><span style="color: #00F">main</span>():
+    t0 <span style="color: #666">=</span> time<span style="color: #666">.</span>time()
+    <span style="color: #008000; font-weight: bold">try</span>:
+        pivot <span style="color: #666">=</span> transform(fetch())
+        path <span style="color: #666">=</span> write(pivot)
+        deliver(path)
+        <span style="color: #008000">print</span>(<span style="color: #BA2121">f&quot;[OK] </span><span style="color: #A45A77; font-weight: bold">{</span>TODAY<span style="color: #A45A77; font-weight: bold">}</span><span style="color: #BA2121"> 生成 </span><span style="color: #A45A77; font-weight: bold">{</span>path<span style="color: #A45A77; font-weight: bold">}</span><span style="color: #BA2121">，耗时 </span><span style="color: #A45A77; font-weight: bold">{</span>time<span style="color: #666">.</span>time()<span style="color: #666">-</span>t0<span style="color: #A45A77; font-weight: bold">:</span><span style="color: #BA2121">.1f</span><span style="color: #A45A77; font-weight: bold">}</span><span style="color: #BA2121">s&quot;</span>)
+        <span style="color: #008000; font-weight: bold">return</span> <span style="color: #666">0</span>
+    <span style="color: #008000; font-weight: bold">except</span> <span style="color: #CB3F38; font-weight: bold">Exception</span>:
+        traceback<span style="color: #666">.</span>print_exc()
+        <span style="color: #008000">print</span>(<span style="color: #BA2121">f&quot;[FAIL] </span><span style="color: #A45A77; font-weight: bold">{</span>TODAY<span style="color: #A45A77; font-weight: bold">}</span><span style="color: #BA2121"> 失败，见上方堆栈&quot;</span>)
+        <span style="color: #008000; font-weight: bold">return</span> <span style="color: #666">1</span>
+
+<span style="color: #008000; font-weight: bold">if</span> <span style="color: #19177C">__name__</span> <span style="color: #666">==</span> <span style="color: #BA2121">&quot;__main__&quot;</span>:
+    sys<span style="color: #666">.</span>exit(main())
+</code></pre></div>
+
+<p>配套的 <code>.bat</code>（任务计划调它，不要直接调 python.exe，方便以后换虚拟环境）：</p>
+<div class="codehilite" style="background: #f8f8f8"><pre style="line-height: 125%;"><span></span><code>@<span style="color: #008000; font-weight: bold">echo</span> off
+<span style="color: #008000; font-weight: bold">cd</span> /d D:\report
+D:<span style="color: #767600">\report\venv\Scripts\python.exe</span><span style="color: #3D7B7B; font-style: italic"> run.py &gt;&gt; D:\report\logs\%date:~0,4%%date:~5,2%%date:~8,2%.log 2&gt;&amp;1</span>
+</code></pre></div>
+
+<p>任务计划里设置"每天 08:30 运行"，勾上"不管用户是否登录都要运行"和"如果错过计划开始时间，尽快启动"。</p>
+<hr>
+<h2 id="_2">二、五个必踩的坑</h2>
+<p><strong>1. 数据文件还没生成就跑了。</strong> 上游系统 08:25 才导出，你 08:30 跑，偶尔拿到空文件或昨天的文件。修法：脚本先校验"文件修改时间是否在今日"，不是就等待重试（最多 3 次、每次 10 分钟），仍失败就按失败告警，而不是生成一份 0 行的日报发出去。<strong>发出一份错的日报，比不发更糟。</strong></p>
+<p><strong>2. 文件被 Excel 占用。</strong> 有人开着 <code>订单_20261202.xlsx</code> 没关，<code>pd.read_excel</code> 抛 <code>PermissionError</code>。只读读取用副本：先 <code>shutil.copy2</code> 到临时目录再读；写文件用临时名 + <code>os.replace</code>（见上面 <code>write()</code>）。这也是为什么不要在自动化脚本里用 <code>win32com</code> 去操作 Excel 本体——它需要真实安装 Excel、会弹窗、会锁文件、还会因为一个"是否保存"对话框卡死整晚。</p>
+<p><strong>3. 中文路径与编码。</strong> <code>open()</code> 不写 <code>encoding</code> 在部分环境用 GBK，日志里的中文变乱码；<code>.bat</code> 里含中文路径时，文件要存成 <strong>ANSI/GBK</strong> 才能被 cmd 正确解析，存 UTF-8 会乱。稳妥做法：<code>PYTHONIOENCODING=utf-8</code> 并在 Python 里显式 <code>encoding="utf-8-sig"</code>。</p>
+<p><strong>4. 时区与"今天"。</strong> 机器时间不准、或者脚本在 23:59 跑跨天，文件名和数据口径就对不上。统一用服务器/本机本地时间，并且把 <code>TODAY</code> 在 <code>main()</code> 开头取一次，全局复用，不要在多个函数里各取一次 <code>date.today()</code>。</p>
+<p><strong>5. 失败了没人知道。</strong> 这是最要命的一条。任务计划的默认行为是"失败了也不吭声"，于是连续一周发的是同一份旧报表，直到有人在会上问"这个数怎么没变"。修法三件套：
+- 每次运行写一行日志（成功/失败/耗时/行数）；
+- 失败时发一条通知（企业微信机器人 webhook 最简单，一个 <code>requests.post</code> 就够）；
+- <strong>加"心跳检测"</strong>：另一个任务每天检查"今天的输出文件是否存在且修改时间在今日"，不存在就告警。脚本自己挂了是没法自己报信的。</p>
+<hr>
+<h2 id="_3">三、要不要上"定时框架"？</h2>
+<p>不必。这类需求（一天一次、单机、几分钟跑完）用任务计划足够。Airflow / Dagster 那套适合几十个互相依赖的任务、多人协作、需要重跑和回溯的场景，为了一个日报引入调度服务，运维成本远大于收益。</p>
+<p>判断标准很简单：<strong>任务数量 &lt; 10、依赖是线性的、失败重跑一次就能解决</strong> → 任务计划 + 日志 + 告警，够了。</p>
+<hr>
+<h2 id="_4">四、交付时可以顺带做的事</h2>
+<p>如果你是在给别人做这个报表，把下面三样一起交付，返工率会明显下降：</p>
+<ol>
+<li><code>run.py</code> 单文件 + <code>requirements.txt</code>（锁版本）；</li>
+<li>一份 <code>README.md</code>：数据从哪来、口径是什么、失败怎么手动重跑；</li>
+<li><strong>一份"口径对照表"</strong>：每个指标怎么算、排除了什么状态、和手工算的差多少。这张表是客户验收时唯一真正会看的东西。</li>
+</ol>
+<hr>
+<blockquote>
+<p>需要把每月/每天的报表做成自动生成，或者已有脚本跑不稳，可以留言说明"数据从哪来、要输出什么、多久跑一次"，我会报价并给出可运行方案。</p>
+</blockquote>
+<div class="card">
+<h2>需要把这类活直接交出去？</h2>
+<p>Excel/CSV 批量清洗、多表合并、报表自动化、定时日报——按件计价，<b>先看运行结果再付款</b>，
+跑不出承诺的结果全额退。样例与源码公开可查。</p>
+<a class="btn" href="https://github.com/DaoYewochengla/excel-auto-clean/issues/new">在 Issues 里说明需求 →</a>
+</div>
+<footer>明码标价 · 交付可运行脚本与使用说明 · 不碰账号密码，不采集隐私数据</footer>
+</div></body></html>
