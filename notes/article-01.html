@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Excel/CSV 三大故障：科学计数法、中文乱码、表头不一致 ｜ Excel 自动化小站</title>
+<meta name="description" content="长订单号被 Excel 转成科学计数法并永久丢精度、UTF-8 无 BOM 打开成乱码、多表表头不一致合并后数据错位——三种真实故障的成因与修法。">
+<link rel="canonical" href="https://daoyewochengla.github.io/excel-auto-clean/article-01.html">
+<style>
+:root{--fg:#1f2328;--muted:#57606a;--line:#d8dee4;--bg:#fff;--accent:#0b6bcb;--code:#f6f8fa}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);
+ font:16px/1.75 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:40px 22px 80px}
+nav{font-size:14px;color:var(--muted);margin-bottom:28px}
+nav a{color:var(--accent);text-decoration:none}
+h1{font-size:29px;line-height:1.35;margin:0 0 8px}
+h2{font-size:22px;margin:38px 0 12px;padding-top:14px;border-top:1px solid var(--line)}
+h3{font-size:18px;margin:26px 0 8px}
+p,li{color:var(--fg)}
+a{color:var(--accent)}
+code{background:var(--code);padding:2px 5px;border-radius:4px;font-size:14px;
+ font-family:ui-monospace,Consolas,"Courier New",monospace}
+pre{background:var(--code);padding:14px 16px;border-radius:8px;overflow-x:auto;
+ border:1px solid var(--line)}
+pre code{background:none;padding:0;font-size:13.5px;line-height:1.6}
+table{border-collapse:collapse;width:100%;margin:18px 0;font-size:15px}
+th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+th{background:#f6f8fa}
+blockquote{margin:18px 0;padding:2px 16px;border-left:4px solid var(--line);color:var(--muted)}
+.meta{color:var(--muted);font-size:14px;margin-bottom:26px}
+.card{border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin:22px 0;background:#fbfcfd}
+.card h2{border:0;margin:0 0 8px;padding:0;font-size:19px}
+.btn{display:inline-block;background:var(--accent);color:#fff;padding:9px 16px;
+ border-radius:8px;text-decoration:none;font-size:15px;margin-top:6px}
+ul.posts{list-style:none;padding:0}
+ul.posts li{border-bottom:1px solid var(--line);padding:16px 0}
+ul.posts a{font-size:18px;text-decoration:none}
+ul.posts p{margin:6px 0 0;color:var(--muted);font-size:14.5px}
+footer{margin-top:50px;padding-top:18px;border-top:1px solid var(--line);
+ color:var(--muted);font-size:13.5px}
+</style>
+</head><body><div class="wrap">
+<nav><a href="index.html">← 全部文章</a> ｜ <a href="https://github.com/DaoYewochengla/excel-auto-clean/issues/new">提交需求</a></nav>
+<h1>Excel/CSV 三大故障：科学计数法、中文乱码、表头不一致</h1>
+<div class="meta">约 5626 字 ｜ 示例代码可直接运行 ｜ 2026-12-02</div>
+<p>做过表格的人都遇到过这三种情况：订单号变成 <code>1.23457E+17</code>，打开 CSV 全是 <code>锟斤拷</code>，三张"应该能直接拼起来"的表合并后数据错位。它们的表现不同，但根因只有两个：<strong>类型推断</strong>和<strong>编码</strong>。把这两件事讲清楚，绝大部分问题都能自己定位。</p>
+<p>下面按故障拆开讲，每种都给"为什么会这样"和"怎么修"，最后给一个三步诊断流程。</p>
+<hr>
+<h2 id="_1">一、长数字变科学计数法：这是不可逆的数据损坏，不只是显示问题</h2>
+<h3 id="_2">现象</h3>
+<p>CSV 里明明写着 <code>2026120100000012345</code>（19 位订单号），双击用 Excel 打开，变成 <code>2.02612E+18</code>；把单元格拉宽、改成"数值"格式，尾数变成 <code>2026120100000012300</code>——<strong>后面几位永远回不来了</strong>。</p>
+<h3 id="_3">成因</h3>
+<p>CSV 是纯文本，没有类型信息。Excel 双击打开时会对每个字段做类型推断：看着像数字就当数字（IEEE 754 双精度浮点）。双精度只有 <strong>15 位有效数字</strong>，第 16 位起被舍入成 0。所以：</p>
+<ul>
+<li>11～12 位以上：默认列宽下显示为科学计数法（<code>1.23457E+11</code>）；</li>
+<li>15 位以上：<strong>精度真实丢失</strong>，存成 xlsx 就已经损坏，改格式也救不回来。</li>
+</ul>
+<p>订单号、身份证号、银行卡号、物流单号、长编码，全在这个射程内。很多人是在"另存为 xlsx → 发给客户 → 客户发现号对不上"之后才发现，那时原始 CSV 若已覆盖，数据就没了。</p>
+<h3 id="_4">修法（按可靠程度排序）</h3>
+<ol>
+<li><strong>首选：不要双击打开，走导入向导并显式指定列类型。</strong>
+   Excel →「数据」→「从文本/CSV」→ 选中文件 → 在预览里把那几列的类型从"常规"改成<strong>文本</strong> → 加载。这一步在解析阶段就阻止推断，零损。</li>
+<li><strong>程序侧首选：生成 xlsx 而不是 csv，长数字列按字符串写。</strong>
+   xlsx 的单元格自带类型，写入字符串就是文本，Excel 打开不会再推断：</li>
+</ol>
+<p><code>python
+   import pandas as pd
+   df = pd.read_csv("订单.csv", dtype=str, keep_default_na=False, encoding="utf-8-sig")
+   df.to_excel("订单.xlsx", index=False)   # dtype=str 读入 → 写出的都是文本单元格</code>
+   注意 <code>dtype=str</code> 和 <code>keep_default_na=False</code> 要一起用，否则空值会被写成 <code>nan</code> 字符串。
+3. <strong>不推荐的两个偏方：</strong>
+   - 在 CSV 里给数字前加单引号 <code>'123</code>：Excel 会把它当<strong>文本内容</strong>，单引号本身也会显示出来，其它程序读到的是带引号的脏值。
+   - 写成 <code>="123456"</code>：Excel 里看着正常，但这是公式，pandas / 数据库 / 银行系统读到的是字面量 <code>="123456"</code>，等于给自己埋雷。</p>
+<h3 id="_5">已经损坏了怎么办</h3>
+<p>用原始来源重新导出，别在损坏的文件上修补。判断是否已损坏：位数比源数据少、末几位是 0、或者相邻行末几位一模一样。</p>
+<hr>
+<h2 id="_6">二、中文乱码与"串列"：两个不同的问题，别混着治</h2>
+<h3 id="21">2.1 乱码 = 编码不匹配</h3>
+<p>中文 Windows 上，Excel 双击打开 CSV 默认按系统 ANSI 代码页（简体中文即 GBK/CP936）解码。文件若是 <strong>UTF-8 无 BOM</strong>，中文就是乱码；反过来，GBK 文件在 Mac 的 Numbers、Linux、多数在线系统里打开也会乱。</p>
+<p>判据：一串"锟斤拷"多半是 UTF-8 被按 GBK 读；一串"Ã¤Â¸Â­"多半是 UTF-8 被按 Latin-1 读。</p>
+<p>修法：</p>
+<ul>
+<li><strong>给同事的 CSV 一律存 UTF-8 with BOM</strong>（<code>utf-8-sig</code>，文件头三个字节 <code>EF BB BF</code>）。Excel 看到 BOM 就会正确按 UTF-8 解码，这是唯一"双击也不乱"的格式。
+  <code>python
+  df.to_csv("给同事.csv", index=False, encoding="utf-8-sig")</code></li>
+<li>不能改文件时，用导入向导，在"文件原始格式"里选 <code>65001: Unicode (UTF-8)</code>。</li>
+<li>读取端统一：<code>pd.read_csv(path, encoding="utf-8-sig")</code>——它对有 BOM 和无 BOM 都能处理，比写 <code>utf-8</code> 稳。</li>
+</ul>
+<h3 id="22">2.2 串列 = 转义没做对</h3>
+<p>另一种"乱"是列错位：本该 5 列变成 7 列。原因是字段内容里含<strong>逗号、双引号或换行</strong>（常见于"备注""地址"），而导出时没有按 RFC 4180 加引号转义。用字符串拼接或 <code>f.write(f"{a},{b}")</code> 导出的 CSV 必然会踩。</p>
+<p>修法：永远用标准库或 pandas 导出，别手工拼字符串。</p>
+<div class="codehilite" style="background: #f8f8f8"><pre style="line-height: 125%;"><span></span><code><span style="color: #008000; font-weight: bold">import</span><span style="color: #BBB"> </span><span style="color: #00F; font-weight: bold">csv</span>
+<span style="color: #008000; font-weight: bold">with</span> <span style="color: #008000">open</span>(<span style="color: #BA2121">&quot;out.csv&quot;</span>, <span style="color: #BA2121">&quot;w&quot;</span>, newline<span style="color: #666">=</span><span style="color: #BA2121">&quot;&quot;</span>, encoding<span style="color: #666">=</span><span style="color: #BA2121">&quot;utf-8-sig&quot;</span>) <span style="color: #008000; font-weight: bold">as</span> f:
+    w <span style="color: #666">=</span> csv<span style="color: #666">.</span>writer(f, quoting<span style="color: #666">=</span>csv<span style="color: #666">.</span>QUOTE_MINIMAL)  <span style="color: #3D7B7B; font-style: italic"># 含逗号/引号/换行的字段自动加引号</span>
+    w<span style="color: #666">.</span>writerows(rows)
+</code></pre></div>
+
+<p>在 Excel 里救急：选中整列 →「数据」→「分列」，或直接改用导入向导并指定分隔符，让 Excel 按引号规则重新解析。</p>
+<hr>
+<h2 id="_7">三、多表表头不一致：合并前必须先做字段映射</h2>
+<h3 id="_8">现象</h3>
+<p><code>订单_华东.xlsx</code>、<code>订单_华南.xlsx</code>、<code>订单_补录.xlsx</code> 三张表，"应该"能直接摞起来，结果合并后一半是空值，或者"金额"列里混着 <code>¥1,200.00</code> 和 <code>1200</code>，按金额求和得到荒谬结果。</p>
+<h3 id="_9">成因</h3>
+<ol>
+<li><strong>列名不同义</strong>：手机号 / 手机 / 联系电话 / 客户电话；下单时间 / 下单日期 / 日期。</li>
+<li><strong>列顺序不同</strong>：三张表的列排布不一样。用 <code>pandas.concat</code> 按列名对齐是安全的；但用 openpyxl 按列号逐格搬，会<strong>静默错位</strong>——这是最危险的一种，因为不报错。</li>
+<li><strong>表头本身带脏字符</strong>：前后空格、换行、零宽字符（<code>\u200b</code>）、全角括号<code>（）</code>和半角<code>()</code>混用。肉眼看着一样，程序匹配不上，于是整列变 NaN。</li>
+<li><strong>同名列里值格式不同</strong>：金额一会儿带 <code>¥</code> 和千分位，一会儿是科学计数法残留；日期有 <code>2026-12-01</code>、<code>2026/12/1</code>、<code>12-01</code>、Excel 序列号 <code>46023</code> 四种。</li>
+</ol>
+<h3 id="_10">修法：三步，别跳步</h3>
+<p><strong>第一步，先诊断，别急着合并。</strong> 打印每张表的列名指纹和样本值：</p>
+<div class="codehilite" style="background: #f8f8f8"><pre style="line-height: 125%;"><span></span><code><span style="color: #008000; font-weight: bold">import</span><span style="color: #BBB"> </span><span style="color: #00F; font-weight: bold">pandas</span><span style="color: #BBB"> </span><span style="color: #008000; font-weight: bold">as</span><span style="color: #BBB"> </span><span style="color: #00F; font-weight: bold">pd</span><span style="color: #666">,</span><span style="color: #BBB"> </span><span style="color: #00F; font-weight: bold">unicodedata</span>
+<span style="color: #008000; font-weight: bold">def</span><span style="color: #BBB"> </span><span style="color: #00F">fingerprint</span>(path):
+    df <span style="color: #666">=</span> pd<span style="color: #666">.</span>read_csv(path, dtype<span style="color: #666">=</span><span style="color: #008000">str</span>, keep_default_na<span style="color: #666">=</span><span style="color: #008000; font-weight: bold">False</span>, encoding<span style="color: #666">=</span><span style="color: #BA2121">&quot;utf-8-sig&quot;</span>, nrows<span style="color: #666">=5</span>)
+    cols <span style="color: #666">=</span> []
+    <span style="color: #008000; font-weight: bold">for</span> c <span style="color: #A2F; font-weight: bold">in</span> df<span style="color: #666">.</span>columns:
+        norm <span style="color: #666">=</span> unicodedata<span style="color: #666">.</span>normalize(<span style="color: #BA2121">&quot;NFKC&quot;</span>, c)<span style="color: #666">.</span>strip()<span style="color: #666">.</span>replace(<span style="color: #BA2121">&quot;</span><span style="color: #AA5D1F; font-weight: bold">\u200b</span><span style="color: #BA2121">&quot;</span>, <span style="color: #BA2121">&quot;&quot;</span>)
+        cols<span style="color: #666">.</span>append((<span style="color: #008000">repr</span>(c), norm))
+    <span style="color: #008000; font-weight: bold">return</span> cols, df<span style="color: #666">.</span>head(<span style="color: #666">3</span>)
+
+<span style="color: #008000; font-weight: bold">for</span> p <span style="color: #A2F; font-weight: bold">in</span> [<span style="color: #BA2121">&quot;订单_华东.csv&quot;</span>, <span style="color: #BA2121">&quot;订单_华南.csv&quot;</span>, <span style="color: #BA2121">&quot;订单_补录.csv&quot;</span>]:
+    cols, head <span style="color: #666">=</span> fingerprint(p)
+    <span style="color: #008000">print</span>(p)
+    <span style="color: #008000; font-weight: bold">for</span> raw, norm <span style="color: #A2F; font-weight: bold">in</span> cols:
+        <span style="color: #008000">print</span>(<span style="color: #BA2121">&quot;   &quot;</span>, raw, <span style="color: #BA2121">&quot;-&gt;&quot;</span>, norm)
+</code></pre></div>
+
+<p><code>repr()</code> 能把看不见的空格和零宽字符暴露出来；<code>NFKC</code> 归一化把全角括号、全角数字统一成半角。</p>
+<p><strong>第二步，写一张显式的字段映射表，而不是靠猜。</strong></p>
+<div class="codehilite" style="background: #f8f8f8"><pre style="line-height: 125%;"><span></span><code>CANON <span style="color: #666">=</span> {
+    <span style="color: #BA2121">&quot;手机号&quot;</span>: [<span style="color: #BA2121">&quot;手机号&quot;</span>, <span style="color: #BA2121">&quot;手机&quot;</span>, <span style="color: #BA2121">&quot;联系电话&quot;</span>, <span style="color: #BA2121">&quot;客户电话&quot;</span>],
+    <span style="color: #BA2121">&quot;金额&quot;</span>:   [<span style="color: #BA2121">&quot;金额&quot;</span>, <span style="color: #BA2121">&quot;订单金额&quot;</span>, <span style="color: #BA2121">&quot;应付&quot;</span>],
+    <span style="color: #BA2121">&quot;下单日期&quot;</span>: [<span style="color: #BA2121">&quot;下单日期&quot;</span>, <span style="color: #BA2121">&quot;下单时间&quot;</span>, <span style="color: #BA2121">&quot;日期&quot;</span>],
+}
+<span style="color: #008000; font-weight: bold">def</span><span style="color: #BBB"> </span><span style="color: #00F">normalize</span>(df):
+    ren <span style="color: #666">=</span> {}
+    <span style="color: #008000; font-weight: bold">for</span> std, aliases <span style="color: #A2F; font-weight: bold">in</span> CANON<span style="color: #666">.</span>items():
+        <span style="color: #008000; font-weight: bold">for</span> c <span style="color: #A2F; font-weight: bold">in</span> df<span style="color: #666">.</span>columns:
+            <span style="color: #008000; font-weight: bold">if</span> unicodedata<span style="color: #666">.</span>normalize(<span style="color: #BA2121">&quot;NFKC&quot;</span>, c)<span style="color: #666">.</span>strip() <span style="color: #A2F; font-weight: bold">in</span> aliases:
+                ren[c] <span style="color: #666">=</span> std
+    <span style="color: #008000; font-weight: bold">return</span> df<span style="color: #666">.</span>rename(columns<span style="color: #666">=</span>ren)[<span style="color: #008000">list</span>(CANON)]   <span style="color: #3D7B7B; font-style: italic"># 只保留标准列，顺序固定</span>
+</code></pre></div>
+
+<p><strong>第三步，统一类型后再合并。</strong></p>
+<div class="codehilite" style="background: #f8f8f8"><pre style="line-height: 125%;"><span></span><code><span style="color: #008000; font-weight: bold">def</span><span style="color: #BBB"> </span><span style="color: #00F">to_money</span>(s):
+    <span style="color: #008000; font-weight: bold">return</span> pd<span style="color: #666">.</span>to_numeric(s<span style="color: #666">.</span>astype(<span style="color: #008000">str</span>)<span style="color: #666">.</span>str<span style="color: #666">.</span>replace(<span style="color: #BA2121">r&quot;[¥,\s]&quot;</span>, <span style="color: #BA2121">&quot;&quot;</span>, regex<span style="color: #666">=</span><span style="color: #008000; font-weight: bold">True</span>), errors<span style="color: #666">=</span><span style="color: #BA2121">&quot;coerce&quot;</span>)
+
+<span style="color: #008000; font-weight: bold">def</span><span style="color: #BBB"> </span><span style="color: #00F">_parse_one</span>(x):
+    x <span style="color: #666">=</span> <span style="color: #008000">str</span>(x)<span style="color: #666">.</span>strip()
+    <span style="color: #008000; font-weight: bold">if</span> x <span style="color: #666">==</span> <span style="color: #BA2121">&quot;&quot;</span> <span style="color: #A2F; font-weight: bold">or</span> x<span style="color: #666">.</span>lower() <span style="color: #A2F; font-weight: bold">in</span> (<span style="color: #BA2121">&quot;nan&quot;</span>, <span style="color: #BA2121">&quot;none&quot;</span>):
+        <span style="color: #008000; font-weight: bold">return</span> pd<span style="color: #666">.</span>NaT
+    num <span style="color: #666">=</span> pd<span style="color: #666">.</span>to_numeric(x, errors<span style="color: #666">=</span><span style="color: #BA2121">&quot;coerce&quot;</span>)
+    <span style="color: #008000; font-weight: bold">if</span> pd<span style="color: #666">.</span>notna(num) <span style="color: #A2F; font-weight: bold">and</span> <span style="color: #666">20000</span> <span style="color: #666">&lt;=</span> num <span style="color: #666">&lt;=</span> <span style="color: #666">80000</span>:      <span style="color: #3D7B7B; font-style: italic"># Excel 序列号，必须先判，否则会被当成奇怪的年月</span>
+        <span style="color: #008000; font-weight: bold">return</span> pd<span style="color: #666">.</span>Timestamp(<span style="color: #BA2121">&quot;1899-12-30&quot;</span>) <span style="color: #666">+</span> pd<span style="color: #666">.</span>Timedelta(days<span style="color: #666">=</span><span style="color: #008000">int</span>(num))
+    <span style="color: #008000; font-weight: bold">for</span> fmt <span style="color: #A2F; font-weight: bold">in</span> (<span style="color: #BA2121">&quot;%Y-%m-</span><span style="color: #A45A77; font-weight: bold">%d</span><span style="color: #BA2121">&quot;</span>, <span style="color: #BA2121">&quot;%Y/%m/</span><span style="color: #A45A77; font-weight: bold">%d</span><span style="color: #BA2121">&quot;</span>, <span style="color: #BA2121">&quot;%Y年%m月</span><span style="color: #A45A77; font-weight: bold">%d</span><span style="color: #BA2121">日&quot;</span>, <span style="color: #BA2121">&quot;%Y.%m.</span><span style="color: #A45A77; font-weight: bold">%d</span><span style="color: #BA2121">&quot;</span>, <span style="color: #BA2121">&quot;%Y-%m-</span><span style="color: #A45A77; font-weight: bold">%d</span><span style="color: #BA2121"> %H:%M:%S&quot;</span>):
+        <span style="color: #008000; font-weight: bold">try</span>:
+            <span style="color: #008000; font-weight: bold">return</span> pd<span style="color: #666">.</span>to_datetime(x, <span style="color: #008000">format</span><span style="color: #666">=</span>fmt)
+        <span style="color: #008000; font-weight: bold">except</span> (<span style="color: #CB3F38; font-weight: bold">ValueError</span>, <span style="color: #CB3F38; font-weight: bold">TypeError</span>):
+            <span style="color: #008000; font-weight: bold">pass</span>
+    <span style="color: #008000; font-weight: bold">try</span>:
+        t <span style="color: #666">=</span> pd<span style="color: #666">.</span>to_datetime(x)                        <span style="color: #3D7B7B; font-style: italic"># 兜底解析</span>
+    <span style="color: #008000; font-weight: bold">except</span> (<span style="color: #CB3F38; font-weight: bold">ValueError</span>, <span style="color: #CB3F38; font-weight: bold">TypeError</span>):
+        <span style="color: #008000; font-weight: bold">return</span> pd<span style="color: #666">.</span>NaT
+    lo <span style="color: #666">=</span> pd<span style="color: #666">.</span>Timestamp(<span style="color: #BA2121">&quot;2000-01-01&quot;</span>)                  <span style="color: #3D7B7B; font-style: italic"># 兜底解析可能给出 0001 年这类垃圾，直接判为 NaT</span>
+    <span style="color: #008000; font-weight: bold">return</span> t <span style="color: #008000; font-weight: bold">if</span> lo <span style="color: #666">&lt;=</span> t <span style="color: #666">&lt;=</span> pd<span style="color: #666">.</span>Timestamp<span style="color: #666">.</span>today() <span style="color: #666">+</span> pd<span style="color: #666">.</span>Timedelta(days<span style="color: #666">=30</span>) <span style="color: #008000; font-weight: bold">else</span> pd<span style="color: #666">.</span>NaT
+
+<span style="color: #008000; font-weight: bold">def</span><span style="color: #BBB"> </span><span style="color: #00F">to_date</span>(s):
+    <span style="color: #008000; font-weight: bold">return</span> s<span style="color: #666">.</span>map(_parse_one)
+</code></pre></div>
+
+<p>两个实测过的陷阱，值得单独说：</p>
+<ul>
+<li><code>pd.to_datetime(s, errors="coerce", format="mixed")</code> 看着很方便，但它会把 <code>12-01</code>（有人手写的"12月1日"）解析成 <strong>公元 1 年 12 月 1 日</strong>，然后写进 datetime64 列时直接抛 <code>OutOfBoundsDatetime</code>，整批转换失败。</li>
+<li>Excel 序列号（<code>46023</code> 这种）如果交给通用解析器，会得到"看起来像日期但差一天甚至差几年"的结果，<strong>不报错</strong>。所以必须先按数值区间（20000–80000，约 1954–2119 年）拦截，再走日期格式解析。</li>
+</ul>
+<p>日期这一项的正确做法是"白名单格式 + 显式兜底 + 合理区间校验"三件套，而不是指望一个万能解析器。</p>
+<p>统一完类型再合并（<code>concat</code> 按列名对齐，前面已把列名归一化为标准名）：</p>
+<div class="codehilite" style="background: #f8f8f8"><pre style="line-height: 125%;"><span></span><code>merged <span style="color: #666">=</span> pd<span style="color: #666">.</span>concat([normalize(t) <span style="color: #008000; font-weight: bold">for</span> t <span style="color: #A2F; font-weight: bold">in</span> tables], ignore_index<span style="color: #666">=</span><span style="color: #008000; font-weight: bold">True</span>)
+merged[<span style="color: #BA2121">&quot;金额&quot;</span>] <span style="color: #666">=</span> to_money(merged[<span style="color: #BA2121">&quot;金额&quot;</span>])
+merged[<span style="color: #BA2121">&quot;下单日期&quot;</span>] <span style="color: #666">=</span> to_date(merged[<span style="color: #BA2121">&quot;下单日期&quot;</span>])
+merged <span style="color: #666">=</span> merged<span style="color: #666">.</span>drop_duplicates(subset<span style="color: #666">=</span>[<span style="color: #BA2121">&quot;订单号&quot;</span>], keep<span style="color: #666">=</span><span style="color: #BA2121">&quot;last&quot;</span>)   <span style="color: #3D7B7B; font-style: italic"># 用业务主键去重，不是整行</span>
+</code></pre></div>
+
+<p>关键点：<strong>去重要用业务主键</strong>（订单号）。用整行去重的话，只要空格或金额格式差一点，同一单就会被当成两条，金额直接翻倍——这类错误在汇总报表里极难被发现。</p>
+<hr>
+<h2 id="_11">四、一个通用的三步诊断流程</h2>
+<p>不管拿到什么脏表，先做这三件事，八成问题当场现形：</p>
+<ol>
+<li><strong>编码探测</strong>：读文件头几个字节。<code>EF BB BF</code> → UTF-8 BOM；否则用 <code>chardet</code>/<code>charset-normalizer</code> 猜，再用 <code>utf-8-sig</code> 试读一次看是否报错。</li>
+<li><strong>列名指纹</strong>：<code>repr()</code> + <code>NFKC</code> 归一化，暴露空格、零宽字符、全角半角混用。</li>
+<li><strong>长数字列扫描</strong>：找出所有长度 ≥ 12 且全为数字的列——这些列一旦在 Excel 里被"双击打开并保存"，就会永久损坏，必须在流程入口就按文本处理。</li>
+</ol>
+<p>我自己把这三步写成了一个单文件命令行工具（无联网、无混淆、源码可读）：</p>
+<div class="codehilite" style="background: #f8f8f8"><pre style="line-height: 125%;"><span></span><code>python<span style="color: #BBB"> </span>xls_clean.py<span style="color: #BBB"> </span>report<span style="color: #BBB"> </span>你的表.xlsx
+</code></pre></div>
+
+<p>它输出空列、重复主键、脏字符、待脱敏列、疑似长数字列。诊断完再决定清洗动作，比上来就 <code>dropna()</code> 靠谱得多。</p>
+<hr>
+<h2 id="_12">小结</h2>
+<table>
+<thead>
+<tr>
+<th>故障</th>
+<th>根因</th>
+<th>一句话修法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>科学计数法</td>
+<td>CSV 无类型，Excel 按数字推断，双精度 15 位</td>
+<td>导入向导指定文本；或程序侧 <code>dtype=str</code> 直接生成 xlsx</td>
+</tr>
+<tr>
+<td>中文乱码</td>
+<td>编码不匹配（UTF-8 无 BOM vs GBK）</td>
+<td>一律 <code>utf-8-sig</code> 导出，读取端也用 <code>utf-8-sig</code></td>
+</tr>
+<tr>
+<td>列错位</td>
+<td>字段含逗号/引号/换行未转义</td>
+<td>用 <code>csv</code> 模块或 pandas 导出，不拼字符串</td>
+</tr>
+<tr>
+<td>表头不一致</td>
+<td>别名、顺序、脏字符、值格式不同</td>
+<td>先打印列名指纹 → 显式映射表 → 统一 dtype → 按业务主键去重</td>
+</tr>
+</tbody>
+</table>
+<p>这三种故障的共同点是：<strong>错误发生在"读进来"的那一刻，之后所有操作都在错误的基础上进行</strong>。所以投入产出比最高的做法不是写更复杂的清洗逻辑，而是把入口卡死——类型、编码、列名，这三样在入口对齐，后面 90% 的麻烦不会发生。</p>
+<hr>
+<blockquote>
+<p>有批量表格需要处理、或者想要一个双击就能用的清洗脚本，可以在评论区留言说明文件长什么样、想要什么结果，我会给出报价和工期。样例与工具源码都是公开可查的。</p>
+</blockquote>
+<div class="card">
+<h2>需要把这类活直接交出去？</h2>
+<p>Excel/CSV 批量清洗、多表合并、报表自动化、定时日报——按件计价，<b>先看运行结果再付款</b>，
+跑不出承诺的结果全额退。样例与源码公开可查。</p>
+<a class="btn" href="https://github.com/DaoYewochengla/excel-auto-clean/issues/new">在 Issues 里说明需求 →</a>
+</div>
+<footer>明码标价 · 交付可运行脚本与使用说明 · 不碰账号密码，不采集隐私数据</footer>
+</div></body></html>
