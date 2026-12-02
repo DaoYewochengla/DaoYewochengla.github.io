@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>多表合并与 VLOOKUP 的六个坑 ｜ Excel 自动化小站</title>
+<meta name="description" content="纵向堆叠、按主键匹配、分组汇总三种操作的区别，以及 VLOOKUP 六个静默失败点（文本型数字、重复主键、IFERROR 掩盖 0）的排查与修法。">
+<link rel="canonical" href="https://daoyewochengla.github.io/excel-auto-clean/article-02.html">
+<style>
+:root{--fg:#1f2328;--muted:#57606a;--line:#d8dee4;--bg:#fff;--accent:#0b6bcb;--code:#f6f8fa}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);
+ font:16px/1.75 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:40px 22px 80px}
+nav{font-size:14px;color:var(--muted);margin-bottom:28px}
+nav a{color:var(--accent);text-decoration:none}
+h1{font-size:29px;line-height:1.35;margin:0 0 8px}
+h2{font-size:22px;margin:38px 0 12px;padding-top:14px;border-top:1px solid var(--line)}
+h3{font-size:18px;margin:26px 0 8px}
+p,li{color:var(--fg)}
+a{color:var(--accent)}
+code{background:var(--code);padding:2px 5px;border-radius:4px;font-size:14px;
+ font-family:ui-monospace,Consolas,"Courier New",monospace}
+pre{background:var(--code);padding:14px 16px;border-radius:8px;overflow-x:auto;
+ border:1px solid var(--line)}
+pre code{background:none;padding:0;font-size:13.5px;line-height:1.6}
+table{border-collapse:collapse;width:100%;margin:18px 0;font-size:15px}
+th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+th{background:#f6f8fa}
+blockquote{margin:18px 0;padding:2px 16px;border-left:4px solid var(--line);color:var(--muted)}
+.meta{color:var(--muted);font-size:14px;margin-bottom:26px}
+.card{border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin:22px 0;background:#fbfcfd}
+.card h2{border:0;margin:0 0 8px;padding:0;font-size:19px}
+.btn{display:inline-block;background:var(--accent);color:#fff;padding:9px 16px;
+ border-radius:8px;text-decoration:none;font-size:15px;margin-top:6px}
+ul.posts{list-style:none;padding:0}
+ul.posts li{border-bottom:1px solid var(--line);padding:16px 0}
+ul.posts a{font-size:18px;text-decoration:none}
+ul.posts p{margin:6px 0 0;color:var(--muted);font-size:14.5px}
+footer{margin-top:50px;padding-top:18px;border-top:1px solid var(--line);
+ color:var(--muted);font-size:13.5px}
+</style>
+</head><body><div class="wrap">
+<nav><a href="index.html">← 全部文章</a> ｜ <a href="https://github.com/DaoYewochengla/excel-auto-clean/issues/new">提交需求</a></nav>
+<h1>多表合并与 VLOOKUP 的六个坑</h1>
+<div class="meta">约 3320 字 ｜ 示例代码可直接运行 ｜ 2026-12-02</div>
+<p>"把这几张表合起来"是表格类需求里出现频率最高的一句话。但它其实包含三种完全不同的操作，用错方法就会得到"看起来对、其实错"的结果——这是最危险的，因为不报错。</p>
+<p>先把三种操作分清：</p>
+<table>
+<thead>
+<tr>
+<th>需求</th>
+<th>操作</th>
+<th>判断标志</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>多张表列一样，往下摞</td>
+<td>纵向堆叠（union / append / concat）</td>
+<td>行数增加，列数不变</td>
+</tr>
+<tr>
+<td>主表补几列，按主键对应</td>
+<td>横向匹配（join / merge / VLOOKUP）</td>
+<td>行数不变（或受匹配率影响），列数增加</td>
+</tr>
+<tr>
+<td>按区域/月份出汇总</td>
+<td>分组聚合（groupby / 透视表）</td>
+<td>行数减少，出现"合计"</td>
+</tr>
+</tbody>
+</table>
+<p>下面逐个讲，重点是<strong>每种操作各自的静默失败点</strong>。</p>
+<hr>
+<h2 id="_1">一、纵向堆叠：先解决"表头根本不一样"</h2>
+<h3 id="_2">常见错误做法</h3>
+<p>在 Excel 里手工复制粘贴，或者用 <code>pd.concat</code> 直接拼。前者的问题是漏行、重复粘贴；后者在表头不一致时会<strong>自动取并集</strong>，缺的列填 NaN，于是你以为合并成功了，其实一半数据是空的。</p>
+<h3 id="_3">更隐蔽的四个坑</h3>
+<p><strong>1. 表头不在第一行。</strong> 导出的表经常前两行是标题、制表人、日期，第三行才是真表头。<code>pd.read_excel</code> 默认 <code>header=0</code>，会把标题行当列名，后面所有列名变成"Unnamed: 3"这种。修法：</p>
+<div class="codehilite" style="background: #f8f8f8"><pre style="line-height: 125%;"><span></span><code>df <span style="color: #666">=</span> pd<span style="color: #666">.</span>read_excel(<span style="color: #BA2121">&quot;表.xlsx&quot;</span>, header<span style="color: #666">=2</span>)      <span style="color: #3D7B7B; font-style: italic"># 明确指定表头所在行</span>
+<span style="color: #3D7B7B; font-style: italic"># 或者先探测：找到第一行&quot;非空单元格数最多且全为字符串&quot;的行</span>
+</code></pre></div>
+
+<p><strong>2. 多个 sheet 名字不统一。</strong> 一个文件里 12 个月份 sheet，名字是 <code>1月</code>…<code>12月</code>，但也可能混进一个 <code>汇总</code> 或 <code>说明</code>。直接 <code>pd.read_excel(path, sheet_name=None)</code> 会把说明页也读进来，拼出一堆 NaN 行。修法：按名字正则筛选，并且<strong>校验每个 sheet 的列名集合</strong>，不一致的单独拎出来看，不要硬拼。</p>
+<p><strong>3. 隐藏行/筛选状态。</strong> 从别人手里拿来的表，可能带着筛选或隐藏行。<code>pandas</code> 读的是全部数据（这通常是对的），但如果你用"复制可见单元格"手工拼，隐藏行就丢了——两批数据合起来行数对不上，还查不出是哪一步少的。</p>
+<p><strong>4. 合并后没有来源标记。</strong> 拼完之后出问题无法追溯是哪张表带进来的。加上来源列是几乎零成本的习惯：</p>
+<div class="codehilite" style="background: #f8f8f8"><pre style="line-height: 125%;"><span></span><code>frames <span style="color: #666">=</span> []
+<span style="color: #008000; font-weight: bold">for</span> f <span style="color: #A2F; font-weight: bold">in</span> files:
+    d <span style="color: #666">=</span> pd<span style="color: #666">.</span>read_excel(f, dtype<span style="color: #666">=</span><span style="color: #008000">str</span>)
+    d[<span style="color: #BA2121">&quot;_来源文件&quot;</span>] <span style="color: #666">=</span> os<span style="color: #666">.</span>path<span style="color: #666">.</span>basename(f)
+    d[<span style="color: #BA2121">&quot;_源行号&quot;</span>] <span style="color: #666">=</span> <span style="color: #008000">range</span>(<span style="color: #666">2</span>, <span style="color: #008000">len</span>(d) <span style="color: #666">+</span> <span style="color: #666">2</span>)     <span style="color: #3D7B7B; font-style: italic"># Excel 里看到的行号</span>
+    frames<span style="color: #666">.</span>append(d)
+merged <span style="color: #666">=</span> pd<span style="color: #666">.</span>concat(frames, ignore_index<span style="color: #666">=</span><span style="color: #008000; font-weight: bold">True</span>)
+</code></pre></div>
+
+<p>有了 <code>_来源文件</code> + <code>_源行号</code>，任何一个异常值都能一秒钟定位回原表第几行。做数据交付时，这一列还能直接作为"可核对凭证"给客户。</p>
+<hr>
+<h2 id="vlookup">二、横向匹配：VLOOKUP 的六个坑，每个都能让金额算错</h2>
+<p>VLOOKUP 本身没错，错在它是"模糊的、静默的"。下面六个是按踩坑频率排的：</p>
+<p><strong>1. 文本型数字 vs 数值型数字（最高频）。</strong> 主表订单号是文本（左对齐、带绿色小三角），附表订单号是数值，<code>VLOOKUP</code> 一律返回 <code>#N/A</code>。看着是"匹配不上"，根因是类型不同。修法：两边统一成文本（<code>=TEXT(A2,"0")</code>），或者统一成数值。在 pandas 里就是 <code>df["订单号"] = df["订单号"].astype(str).str.strip()</code>。</p>
+<p><strong>2. 尾随空格/不可见字符。</strong> 从系统复制出来的主键常常带尾空格或零宽字符（<code>\u200b</code>），肉眼完全看不出来，<code>#N/A</code> 却一片。修法：<code>str.strip()</code> + 去掉 <code>\u200b\u00a0</code>，Excel 里用 <code>TRIM</code> + <code>CLEAN</code>。</p>
+<p><strong>3. 没锁区域。</strong> <code>VLOOKUP(A2, B:C, 2, 0)</code> 往下拖时区域跟着偏移，越往下匹配范围越小，到某一行开始全错。修法：<code>$B:$C</code>。</p>
+<p><strong>4. 重复主键只取第一条。</strong> 附表里同一个订单号有两条（一条作废、一条有效），VLOOKUP 永远返回第一条。这类错误在汇总时表现为"金额少了"，且完全不报错。<strong>正确做法是先确认附表主键唯一</strong>：<code>df.duplicated(subset=["订单号"]).sum()</code>，不为 0 就先处理重复，别急着匹配。</p>
+<p><strong>5. 列序号写死，插一列就全错。</strong> <code>col_index_num=3</code> 在有人插了一列之后变成取了另一列，结果不报错、数字还都是合法的。修法：用 <code>XLOOKUP</code>（新版 Excel/WPS）或 <code>INDEX+MATCH</code>，按列名取；程序侧用 pandas 的 <code>merge</code>，天然按列名。</p>
+<p><strong>6. <code>IFERROR(...,0)</code> 把失败伪装成 0。</strong> 为了表格"好看"把所有 <code>#N/A</code> 变成 0，于是"没匹配上的"和"真的是 0"混在一起，求和结果无法解释。<strong>永远先看未匹配率，再决定怎么处理。</strong></p>
+<p>pandas 的正确写法（把上面六个坑一次性规避）：</p>
+<div class="codehilite" style="background: #f8f8f8"><pre style="line-height: 125%;"><span></span><code>left[<span style="color: #BA2121">&quot;订单号&quot;</span>]  <span style="color: #666">=</span> left[<span style="color: #BA2121">&quot;订单号&quot;</span>]<span style="color: #666">.</span>astype(<span style="color: #008000">str</span>)<span style="color: #666">.</span>str<span style="color: #666">.</span>strip()<span style="color: #666">.</span>str<span style="color: #666">.</span>replace(<span style="color: #BA2121">r&quot;[\u200b\u00a0]&quot;</span>, <span style="color: #BA2121">&quot;&quot;</span>, regex<span style="color: #666">=</span><span style="color: #008000; font-weight: bold">True</span>)
+right[<span style="color: #BA2121">&quot;订单号&quot;</span>] <span style="color: #666">=</span> right[<span style="color: #BA2121">&quot;订单号&quot;</span>]<span style="color: #666">.</span>astype(<span style="color: #008000">str</span>)<span style="color: #666">.</span>str<span style="color: #666">.</span>strip()<span style="color: #666">.</span>str<span style="color: #666">.</span>replace(<span style="color: #BA2121">r&quot;[\u200b\u00a0]&quot;</span>, <span style="color: #BA2121">&quot;&quot;</span>, regex<span style="color: #666">=</span><span style="color: #008000; font-weight: bold">True</span>)
+
+<span style="color: #008000; font-weight: bold">assert</span> right[<span style="color: #BA2121">&quot;订单号&quot;</span>]<span style="color: #666">.</span>is_unique, <span style="color: #BA2121">&quot;附表主键不唯一，先处理重复再匹配&quot;</span>
+
+out <span style="color: #666">=</span> left<span style="color: #666">.</span>merge(right[[<span style="color: #BA2121">&quot;订单号&quot;</span>, <span style="color: #BA2121">&quot;应付金额&quot;</span>]], on<span style="color: #666">=</span><span style="color: #BA2121">&quot;订单号&quot;</span>,
+                 how<span style="color: #666">=</span><span style="color: #BA2121">&quot;left&quot;</span>, validate<span style="color: #666">=</span><span style="color: #BA2121">&quot;one_to_one&quot;</span>, indicator<span style="color: #666">=</span><span style="color: #008000; font-weight: bold">True</span>)
+
+<span style="color: #008000">print</span>(out[<span style="color: #BA2121">&quot;_merge&quot;</span>]<span style="color: #666">.</span>value_counts())          <span style="color: #3D7B7B; font-style: italic"># 先看匹配率</span>
+unmatched <span style="color: #666">=</span> out[out[<span style="color: #BA2121">&quot;_merge&quot;</span>] <span style="color: #666">==</span> <span style="color: #BA2121">&quot;left_only&quot;</span>]
+out<span style="color: #666">.</span>to_excel(<span style="color: #BA2121">&quot;匹配结果.xlsx&quot;</span>, index<span style="color: #666">=</span><span style="color: #008000; font-weight: bold">False</span>)     <span style="color: #3D7B7B; font-style: italic"># unmatched 另存一份给客户核对</span>
+</code></pre></div>
+
+<p><code>validate="one_to_one"</code> 是关键：主键重复时<strong>直接抛异常</strong>，而不是悄悄给出错误结果。<code>indicator=True</code> 让你能一眼看到未匹配行，并把这些行单独交回去确认。</p>
+<hr>
+<h2 id="_4">三、分组汇总：先确认"分母"</h2>
+<p><code>pivot_table</code> / <code>groupby</code> 出错，九成不是聚合函数写错，而是<strong>参与聚合的行本身不对</strong>：重复行没去、未匹配行被当成 0、或者把"作废"订单也算进去了。</p>
+<p>建议固定成这个顺序：</p>
+<div class="codehilite" style="background: #f8f8f8"><pre style="line-height: 125%;"><span></span><code>df <span style="color: #666">=</span> df[df[<span style="color: #BA2121">&quot;状态&quot;</span>] <span style="color: #666">!=</span> <span style="color: #BA2121">&quot;作废&quot;</span>]                       <span style="color: #3D7B7B; font-style: italic"># 1. 先过滤口径</span>
+df <span style="color: #666">=</span> df<span style="color: #666">.</span>drop_duplicates(subset<span style="color: #666">=</span>[<span style="color: #BA2121">&quot;订单号&quot;</span>], keep<span style="color: #666">=</span><span style="color: #BA2121">&quot;last&quot;</span>)   <span style="color: #3D7B7B; font-style: italic"># 2. 再按业务主键去重</span>
+pivot <span style="color: #666">=</span> df<span style="color: #666">.</span>pivot_table(index<span style="color: #666">=</span><span style="color: #BA2121">&quot;区域&quot;</span>, values<span style="color: #666">=</span><span style="color: #BA2121">&quot;金额&quot;</span>,
+                       aggfunc<span style="color: #666">=</span>[<span style="color: #BA2121">&quot;sum&quot;</span>, <span style="color: #BA2121">&quot;count&quot;</span>], margins<span style="color: #666">=</span><span style="color: #008000; font-weight: bold">True</span>, margins_name<span style="color: #666">=</span><span style="color: #BA2121">&quot;合计&quot;</span>)  <span style="color: #3D7B7B; font-style: italic"># 3. 同时出金额和单量</span>
+</code></pre></div>
+
+<p><code>count</code> 一定要跟 <code>sum</code> 一起出。只有金额没有单量，金额异常时你无法判断是"单价错了"还是"单数错了"。</p>
+<hr>
+<h2 id="_5">四、一个可复用的检查清单</h2>
+<p>合并前问自己四个问题，能挡掉 80% 的返工：</p>
+<ol>
+<li>每张表的<strong>表头在哪一行</strong>？列名是否完全一致（含空格、全角）？</li>
+<li>主键是<strong>文本还是数字</strong>？有没有重复？有没有尾随空格？</li>
+<li>合并方式是<strong>纵向堆叠</strong>还是<strong>按主键匹配</strong>？行数应该怎么变？</li>
+<li>合并后<strong>未匹配率</strong>是多少？这些行怎么处理、交给谁确认？</li>
+</ol>
+<hr>
+<blockquote>
+<p>有多张表要合并 / 每月都要重复做一遍的汇总，可以留言说明"几张表、列长什么样、要什么结果"，我会报价并给出可运行脚本。已有的通用清洗工具是单文件、不联网、源码可读的。</p>
+</blockquote>
+<div class="card">
+<h2>需要把这类活直接交出去？</h2>
+<p>Excel/CSV 批量清洗、多表合并、报表自动化、定时日报——按件计价，<b>先看运行结果再付款</b>，
+跑不出承诺的结果全额退。样例与源码公开可查。</p>
+<a class="btn" href="https://github.com/DaoYewochengla/excel-auto-clean/issues/new">在 Issues 里说明需求 →</a>
+</div>
+<footer>明码标价 · 交付可运行脚本与使用说明 · 不碰账号密码，不采集隐私数据</footer>
+</div></body></html>
