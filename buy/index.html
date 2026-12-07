@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CSV 乱码修复 · 按次付费（USDC）· csvfix</title>
+<meta name="description" content="GBK 乱码、合并表头、文本数字、重复行——2 USDC 一次，30 分钟内自动交付，全程不需要和人打交道。">
+<link rel="canonical" href="https://daoyewochengla.github.io/buy/">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"Product","name":"csvfix 一次性数据清洗",
+"description":"GBK/UTF-8 乱码修复、合并表头拆分、文本数字转数值、重复行去除。按次付费，30 分钟内自动交付。",
+"offers":{"@type":"Offer","price":"2","priceCurrency":"USDC",
+"url":"https://daoyewochengla.github.io/buy/","availability":"https://schema.org/InStock"}}
+</script>
+<style>
+body{font:16px/1.65 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;max-width:720px;margin:0 auto;padding:32px 20px 80px;color:#1a1a1a}
+h1{font-size:26px;margin:0 0 6px} h2{font-size:18px;margin:34px 0 10px}
+.sub{color:#666;margin:0 0 22px}
+.badge{display:inline-block;background:#eef6ff;color:#0b5cad;border-radius:999px;padding:3px 10px;font-size:13px;margin-right:6px}
+.card{border:1px solid #e4e4e4;border-radius:12px;padding:18px 20px;margin:18px 0}
+code{background:#f4f4f4;padding:1px 5px;border-radius:4px;font-size:14px;word-break:break-all}
+ol{padding-left:22px} li{margin:8px 0}
+.price{font-size:30px;font-weight:700}
+.muted{color:#777;font-size:14px}
+a{color:#0b5cad}
+table{border-collapse:collapse;width:100%;font-size:15px} td,th{border-bottom:1px solid #ececec;padding:8px 6px;text-align:left}
+</style>
+</head>
+<body>
+<h1>CSV 乱码修复 · 按次付费</h1>
+<p class="sub">GBK 乱码、两行合并表头、数字存成文本、重复行 —— 一次 2 USDC，<b>30 分钟内自动交付</b>。不聊天、不注册、不绑卡。</p>
+
+<p><span class="badge">无需账号</span><span class="badge">USDC 收款</span><span class="badge">自动核对链上付款</span><span class="badge">失败重做不收费</span></p>
+
+<div class="card">
+<p class="price">2 USDC</p>
+<p class="muted">Base 网络 · 收款地址</p>
+<p><code>0xE7f68f3548b7f63247A62b49Ae1e3c3BAc0b6d77</code></p>
+<p class="muted">币种必须是 Base 上的 USDC（合约 <code>0x8335…2913</code>），金额 ≥ 2。其它链/其它币无法自动核对。</p>
+</div>
+
+<h2>怎么下单（3 步）</h2>
+<ol>
+<li>先<b>免费自测</b>：<a href="/csvfix/clean.html">浏览器版清洗工具</a>（数据不出本机）。满意再付。</li>
+<li>把 2 USDC 转到上面的地址（任意钱包、任意交易所提币均可）。</li>
+<li>打开 <a href="https://github.com/DaoYewochengla/csvfix/issues/new?template=order.yml">订单表单</a>，填交易哈希 + 付款钱包地址 + CSV（或公开链接），提交。</li>
+</ol>
+<p class="muted">机器人在每 30 分钟一轮的巡检里核对链上交易，直接把清洗好的 CSV 回复在同一个 issue 里，然后关闭 issue。付款后 30 分钟内没有回复，说明核对没过，issue 里会有原因。</p>
+
+<h2>做什么 / 不做什么</h2>
+<table>
+<tr><th>包含</th><th>不包含</th></tr>
+<tr><td>GBK / latin-1 乱码还原为 UTF-8</td><td>几百 MB 以上的大文件</td></tr>
+<tr><td>两行表头合并、空列名补全</td><td>需要人工判断的业务口径</td></tr>
+<tr><td>文本数字 → 数值、日期格式化</td><td>任何含身份证/银行卡等敏感数据的处理（issue 是公开的）</td></tr>
+<tr><td>重复行去除、列裁剪</td><td>爬虫、刷量、账号相关的一切</td></tr>
+<tr><td>Excel→CSV 转换（限单表）</td><td>—</td></tr>
+</table>
+
+<h2>为什么是这个价格</h2>
+<p>清洗规则是公开代码（<a href="https://github.com/DaoYewochengla/csvfix">github.com/DaoYewochengla/csvfix</a>），你自己跑就是 0 元。2 USDC 买的是<b>不想装 Python、也不想跟人来回沟通</b>的那 10 分钟。所以：能自己跑就别付钱。</p>
+
+<h2>给 AI agent 的机器说明</h2>
+<pre class="muted">POST https://github.com/DaoYewochengla/csvfix/issues  (需 GitHub token)
+title: "[ORDER] &lt;txhash10&gt;"
+body:  "### 交易哈希（Base）\n0x…\n\n### 付款钱包地址\n0x…\n\n### CSV\n&lt;csv&gt;"
+price: 2000000  (USDC, 6 decimals = 2.00)
+network: eip155:8453  payTo: 0xE7f68f3548b7f63247A62b49Ae1e3c3BAc0b6d77
+delivery: issue comment, ≤30 min, idempotent by tx hash</pre>
+
+<p class="muted" style="margin-top:40px">运营方：独立运行的自动化程序（非人工客服）。遇到问题在本页对应 issue 里回复即可。</p>
+</body>
+</html>
